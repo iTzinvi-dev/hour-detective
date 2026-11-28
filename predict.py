@@ -1,5 +1,7 @@
 import pandas as pd
 import numpy as np
+import lightgbm as lgb
+import xgboost as xgb
 from catboost import CatBoostRegressor
 from sklearn.model_selection import StratifiedKFold
 
@@ -31,13 +33,21 @@ for df in [X, X_test]:
 cat_cols = list(X.select_dtypes(include=["object", "string"]).columns)
 X[cat_cols] = X[cat_cols].fillna("missing").astype(str)
 X_test[cat_cols] = X_test[cat_cols].fillna("missing").astype(str)
+X_tree = X.copy()
+X_test_tree = X_test.copy()
+for c in cat_cols:
+    cats = pd.CategoricalDtype(categories=pd.concat([X[c], X_test[c]]).unique())
+    X_tree[c] = X_tree[c].astype(cats)
+    X_test_tree[c] = X_test_tree[c].astype(cats)
 
 skf = StratifiedKFold(
     n_splits=5,
     shuffle=True,
     random_state=42
 )
-preds_log = np.zeros(len(X_test))
+preds_cb = np.zeros(len(X_test))
+preds_lgb = np.zeros(len(X_test))
+preds_xgb = np.zeros(len(X_test))
 
 for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
     model = CatBoostRegressor(
@@ -55,7 +65,26 @@ for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
     early_stopping_rounds=100,
     verbose=False
 )
-    preds_log += model.predict(X_test) / 5
+    preds_cb += model.predict(X_test) / 5
+
+    lgbm = lgb.LGBMRegressor(
+        n_estimators=1500,
+        learning_rate=0.03,
+        num_leaves=31,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        reg_alpha=1.0,
+        reg_lambda=5.0,
+        random_state=42 + fold,
+        verbosity=-1
+    )
+    lgbm.fit(
+        X_tree.iloc[tr], y.iloc[tr],
+        eval_set=[(X_tree.iloc[va], y.iloc[va])],
+        callbacks=[lgb.early_stopping(100,
+        verbose=False)]
+    )
+    preds_lgb += lgbm.predict(X_test_tree) / 5
 
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
