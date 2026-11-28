@@ -86,6 +86,27 @@ for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
     )
     preds_lgb += lgbm.predict(X_test_tree) / 5
 
+    xgbm = xgb.XGBRegressor(
+        n_estimators=1500,
+        learning_rate=0.03,
+        max_depth=5,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        reg_alpha=1.0,
+        reg_lambda=5.0,
+        enable_categorical=True,
+        tree_method="hist",
+        early_stopping_rounds=100,
+        random_state=42 + fold,
+        n_jobs=-1
+    )
+    xgbm.fit(
+        X_tree.iloc[tr], y.iloc[tr],
+        eval_set=[(X_tree.iloc[va], y.iloc[va])],
+        verbose=False
+    )
+    preds_xgb += xgbm.predict(X_test_tree) / 5
+
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
 
