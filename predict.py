@@ -107,6 +107,7 @@ for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
     )
     preds_xgb += xgbm.predict(X_test_tree) / 5
 
+preds_log = 0.25 * preds_cb + 0.15 * preds_lgb + 0.60 * preds_xgb
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
 
