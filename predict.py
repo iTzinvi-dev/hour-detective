@@ -58,50 +58,52 @@ preds_xgb = np.zeros(len(X_test))
 for seed in [42, 100, 2026]:
         skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
 
-for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
-    svr = Pipeline([("p", pre), ("m", SVR(C=0.7, epsilon=0.1))])
-    svr.fit(X.iloc[tr], y.iloc[tr])
-    preds_svr += svr.predict(X_test) / 15
+        for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
+            svr = Pipeline([("p", pre), ("m", SVR(C=0.7, epsilon=0.1))])
+            svr.fit(X.iloc[tr], y.iloc[tr])
+            preds_svr += svr.predict(X_test) / 15
 
-    lgbm = lgb.LGBMRegressor(
-        n_estimators=1500,
-        learning_rate=0.03,
-        num_leaves=31,
-        subsample=0.8,
-        colsample_bytree=0.8,
-        reg_alpha=1.0,
-        reg_lambda=5.0,
-        random_state=seed + fold,
-        verbosity=-1
-    )
-    lgbm.fit(
-        X_tree.iloc[tr], y.iloc[tr],
-        eval_set=[(X_tree.iloc[va], y.iloc[va])],
-        callbacks=[lgb.early_stopping(100,
-        verbose=False)]
-    )
-    preds_lgb += lgbm.predict(X_test_tree) / 15
-
-    xgbm = xgb.XGBRegressor(
-        n_estimators=2000,
-        learning_rate=0.02,
-        max_depth=5,
-        subsample=0.8,
-        colsample_bytree=0.8,
-        reg_alpha=1.0,
-        reg_lambda=5.0,
-        enable_categorical=True,
-        tree_method="hist",
-        early_stopping_rounds=100,
-        random_state=seed + fold,
-        n_jobs=-1
-    )
-    xgbm.fit(
-        X_tree.iloc[tr], y.iloc[tr],
-        eval_set=[(X_tree.iloc[va], y.iloc[va])],
-        verbose=False
-    )
-    preds_xgb += xgbm.predict(X_test_tree) / 15
+            lgbm = lgb.LGBMRegressor(
+                n_estimators=1500,
+                learning_rate=0.03,
+                num_leaves=31,
+                subsample=0.8,
+                colsample_bytree=0.8,
+                reg_alpha=1.0,
+                reg_lambda=5.0,
+                random_state=seed + fold,
+                verbosity=-1
+            )
+            lgbm.fit(
+                X_tree.iloc[tr], y.iloc[tr],
+                eval_set=[(X_tree.iloc[va], y.iloc[va])],
+                callbacks=[lgb.early_stopping(100,
+                verbose=False)]
+            )
+            preds_lgb += lgbm.predict(X_test_tree) / 15
+            
+            xgbm = xgb.XGBRegressor(
+                n_estimators=2000,
+                learning_rate=0.02,
+                max_depth=5,
+                subsample=0.8,
+                colsample_bytree=0.8,
+                reg_alpha=1.0,
+                reg_lambda=5.0,
+                enable_categorical=True,
+                tree_method="hist",
+                early_stopping_rounds=100,
+                random_state=seed + fold,
+                n_jobs=-1
+            )
+            
+            xgbm.fit(
+                X_tree.iloc[tr], y.iloc[tr],
+                eval_set=[(X_tree.iloc[va], y.iloc[va])],
+                verbose=False
+            )
+            
+            preds_xgb += xgbm.predict(X_test_tree) / 15
 
 preds_log = 0.35 * preds_lgb + 0.40 * preds_xgb + 0.25 * preds_svr
 preds = np.expm1(preds_log)
