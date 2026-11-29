@@ -2,17 +2,21 @@ import pandas as pd
 import numpy as np
 import lightgbm as lgb
 import xgboost as xgb
-from catboost import CatBoostRegressor
+from sklearn.svm import SVR
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
 from sklearn.model_selection import StratifiedKFold
 
 train = pd.read_csv("train.csv")
 test = pd.read_csv("test.csv")
 
 drop_cols = ["project_id", "hours_spent",
-"log_hours", "hours_bucket"]
+"log_hours", "hours_bucket", "load_time_ms"]
 X = train.drop(columns=drop_cols)
-y = np.log1p(train["hours_spent"])
-X_test = test.drop(columns=["project_id"])
+y = np.log1p(train["hours_spent"]).values
+X_test = test.drop(columns=["project_id", "load_time_ms"])
+
 for df in [X, X_test]:
     df["commits_per_active_day"] = df["num_commits"] / (df["active_commit_days"] + 1)
     df["active_day_ratio"] = df["active_commit_days"] / (df["project_span_days"] + 1)
@@ -22,13 +26,6 @@ for df in [X, X_test]:
     df["effort_score"] = (1 - df["pct_code_in_first_commit"].fillna(0)) * (1 - df["pct_generic_commit_msgs"].fillna(0))
     df["readme_density"] = df["readme_word_count"] / (df["readme_num_headings"] + 1)
     df["real_commits"] = df["num_commits"] * (1 - df["pct_generic_commit_msgs"].fillna(0))
-    df["non_first_commit_loc"] = df["lines_of_code"] * (1 - df["pct_code_in_first_commit"].fillna(0))
-    df["deleted_per_active_day"] = df["lines_deleted_total"] / (df["active_commit_days"] + 1)
-    df["added_per_active_day"] = df["lines_added_total"] / (df["active_commit_days"] + 1)
-    df["max_commit_share"] = df["max_lines_in_one_commit"] / (df["lines_added_total"] + 1)
-    df["total_assets"] = df["num_image_files"] + df["num_audio_files"] + df["num_3d_model_files"] + df["num_font_files"]
-    df["deleted_to_loc"] = df["lines_deleted_total"] / (df["lines_of_code"] + 1)
-    df["added_to_loc"] = df["lines_added_total"] / (df["lines_of_code"] + 1)
 
 cat_cols = list(X.select_dtypes(include=["object", "string"]).columns)
 X[cat_cols] = X[cat_cols].fillna("missing").astype(str)
