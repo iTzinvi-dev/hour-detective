@@ -14,7 +14,7 @@ test = pd.read_csv("test.csv")
 drop_cols = ["project_id", "hours_spent",
 "log_hours", "hours_bucket", "load_time_ms"]
 X = train.drop(columns=drop_cols)
-y = np.log1p(train["hours_spent"]).values
+y = np.log1p(train["hours_spent"])
 X_test = test.drop(columns=["project_id", "load_time_ms"])
 
 for df in [X, X_test]:
@@ -37,32 +37,33 @@ for c in cat_cols:
     X_tree[c] = X_tree[c].astype(cats)
     X_test_tree[c] = X_test_tree[c].astype(cats)
 
+num_cols = [c for c in X.columns if c not in cat_cols]
+for c in num_cols:
+    m = X[c]..astype(float).median()
+    use_log = X[c].min() >= 0 and X[c].max() > 5
+    for d in [X, X_test]:
+        d[c] = d[c].astype(float).fillna(m)
+        if use_log:
+            d[c] = np.log1p(d[c].clip(lower=0))
+
+pre = ColumnTransformer([
+      ("n", StandardScaler(), num_cols),
+       ("c", OneHotEncoder(handle_unknown="ignore"), cat_cols)
+         ])
+
 skf = StratifiedKFold(
     n_splits=5,
     shuffle=True,
     random_state=42
 )
-preds_cb = np.zeros(len(X_test))
+preds_svr = np.zeros(len(X_test))
 preds_lgb = np.zeros(len(X_test))
 preds_xgb = np.zeros(len(X_test))
 
 for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
-    model = CatBoostRegressor(
-    iterations=1500,
-    learning_rate=0.03,
-    depth=6,
-    l2_leaf_reg=5,
-    cat_features=cat_cols,
-    random_seed=42 + fold,
-    verbose=0
-)
-    model.fit(
-    X.iloc[tr], y.iloc[tr],
-    eval_set=(X.iloc[va], y.iloc[va]),
-    early_stopping_rounds=100,
-    verbose=False
-)
-    preds_cb += model.predict(X_test) / 5
+    svr = Pipeline([("p", pre), ("m", SVR(C=0.7, epsilon=0.1))])
+    svr.fit(X.iloc[tr], y.iloc[tr])
+    preds_svr += svr.predict(X_test) / 5
 
     lgbm = lgb.LGBMRegressor(
         n_estimators=1500,
@@ -104,7 +105,7 @@ for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
     )
     preds_xgb += xgbm.predict(X_test_tree) / 5
 
-preds_log = 0.25 * preds_cb + 0.15 * preds_lgb + 0.60 * preds_xgb
+preds_log = 0.35 * preds_lgb + 0.40 * preds_xgb + 0.25 * preds_svr
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
 
