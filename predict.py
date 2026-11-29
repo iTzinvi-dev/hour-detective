@@ -66,11 +66,11 @@ for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
     preds_svr += svr.predict(X_test) / 5
 
     lgbm = lgb.LGBMRegressor(
-        n_estimators=1500,
-        learning_rate=0.03,
-        num_leaves=31,
+        n_estimators=2000,
+        learning_rate=0.02,
+        num_leaves=23,
         subsample=0.8,
-        colsample_bytree=0.8,
+        colsample_bytree=0.7,
         reg_alpha=1.0,
         reg_lambda=5.0,
         random_state=42 + fold,
@@ -85,11 +85,11 @@ for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
     preds_lgb += lgbm.predict(X_test_tree) / 5
 
     xgbm = xgb.XGBRegressor(
-        n_estimators=1500,
-        learning_rate=0.03,
-        max_depth=5,
+        n_estimators=2000,
+        learning_rate=0.02,
+        max_depth=4,
         subsample=0.8,
-        colsample_bytree=0.8,
+        colsample_bytree=0.7,
         reg_alpha=1.0,
         reg_lambda=5.0,
         enable_categorical=True,
