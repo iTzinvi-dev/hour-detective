@@ -39,7 +39,7 @@ for c in cat_cols:
 
 num_cols = [c for c in X.columns if c not in cat_cols]
 for c in num_cols:
-    m = X[c]..astype(float).median()
+    m = X[c].astype(float).median()
     use_log = X[c].min() >= 0 and X[c].max() > 5
     for d in [X, X_test]:
         d[c] = d[c].astype(float).fillna(m)
