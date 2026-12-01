@@ -8,6 +8,7 @@ from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from sklearn.model_selection import StratifiedKFold
 from catboost import CatBoostRegressor
+from scipy.optimize import minimize
 
 train = pd.read_csv("train.csv")
 test = pd.read_csv("test.csv")
@@ -27,6 +28,11 @@ for df in [X, X_test]:
     df["effort_score"] = (1 - df["pct_code_in_first_commit"].fillna(0)) * (1 - df["pct_generic_commit_msgs"].fillna(0))
     df["readme_density"] = df["readme_word_count"] / (df["readme_num_headings"] + 1)
     df["real_commits"] = df["num_commits"] * (1 - df["pct_generic_commit_msgs"].fillna(0))
+    a = df["num_commits_author"].clip(lower=1)
+    df["active_days_per_author"] = df["active_commit_days"] / a
+    df["commits_per_author"] = df["num_commits"] / a
+    df["loc_per_author"] = df["lines_of_code"] / a
+    df["non_max_per_author"] = (df["lines_added_total"] - df["max_lines_in_one_commit"]).clip(lower=0) / a
 
 cat_cols = list(X.select_dtypes(include=["object", "string"]).columns)
 X[cat_cols] = X[cat_cols].fillna("missing").astype(str)
@@ -66,6 +72,7 @@ preds_cb = np.zeros(len(X_test))
 oof_svr = np.zeros(len(X))
 oof_lgb = np.zeros(len(X))
 oof_xgb = np.zeros(len(X))
+oof_cb = np.zeros(len(X))
 
 for seed in [42, 100, 2026]:
         skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
@@ -79,11 +86,10 @@ for seed in [42, 100, 2026]:
             lgbm = lgb.LGBMRegressor(
                 n_estimators=2000,
                 learning_rate=0.02,
-                num_leaves=18,
-                min_child_samples=35,
-                subsample=0.75,
+                num_leaves=31,
+                subsample=0.8,
                 subsample_freq=1,
-                colsample_bytree=0.55,
+                colsample_bytree=0.8,
                 reg_alpha=1.5,
                 reg_lambda=6.0,
                 random_state=seed + fold,
@@ -102,12 +108,11 @@ for seed in [42, 100, 2026]:
             xgbm = xgb.XGBRegressor(
                 n_estimators=2000,
                 learning_rate=0.02,
-                max_depth=4,
-                min_child_weight=15,
-                subsample=0.75,
-                colsample_bytree=0.55,
+                max_depth=5,
+                subsample=0.8,
+                colsample_bytree=0.8,
                 reg_alpha=1.5,
-                reg_lambda=6.0,
+                reg_lambda=5.0,
                 enable_categorical=True,
                 tree_method="hist",
                 early_stopping_rounds=100,
@@ -140,13 +145,18 @@ for seed in [42, 100, 2026]:
                 early_stopping_rounds=100,
                 verbose=False
             )
+            oof_cb[va] += cb.predict(X_cb.iloc[va]) / 3
             preds_cb += cb.predict(X_test_cb) / 15
 
-oof_blend = 0.35 * oof_lgb + 0.40 * oof_xgb +0.25 * oof_svr
-for name, p in [("SVR", oof_svr), ("LGB", oof_lgb), ("XGB", oof_xgb), ("BLEND", oof_blend)]:
-    print(name, round(np.sqrt(np.mean((y - np.clip(p, np.log1p(0.1), np.log1p(140.7))) ** 2)), 5))
-
-preds_log = 0.30 * preds_cb + 0.25 * preds_lgb + 0.25 * preds_xgb + 0.20 * preds_svr
+OOF = np.column_stack([oof_lgb, oof_xgb, oof_cb, oof_svr])
+TEST = np.column_stack([preds_lgb, preds_xgb, preds_cb, preds_svr])
+lo, hi = np.log1p(0.1), np.log1p(140.7)
+def loss(w):
+    return np.sqrt(np.mean((y - np.clip(OOF @ w, lo, hi)) **2))
+    w = minimize(loss, [0.25]*4,
+    bounds=[(0, 1)]*4, 
+    constraints={"type": "eq",
+    "fun": lambda w: np.sum(w) - 1})
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
 
