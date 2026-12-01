@@ -12,10 +12,10 @@ train = pd.read_csv("train.csv")
 test = pd.read_csv("test.csv")
 
 drop_cols = ["project_id", "hours_spent",
-"log_hours", "hours_bucket", "load_time_ms"]
+"log_hours", "hours_bucket"]
 X = train.drop(columns=drop_cols)
 y = np.log1p(train["hours_spent"])
-X_test = test.drop(columns=["project_id", "load_time_ms"])
+X_test = test.drop(columns=["project_id"])
 
 for df in [X, X_test]:
     df["commits_per_active_day"] = df["num_commits"] / (df["active_commit_days"] + 1)
@@ -55,22 +55,29 @@ preds_svr = np.zeros(len(X_test))
 preds_lgb = np.zeros(len(X_test))
 preds_xgb = np.zeros(len(X_test))
 
+oof_svr = np.zeros(len(X))
+oof_lgb = np.zeros(len(X))
+oof_xgb = np.zeros(len(X))
+
 for seed in [42, 100, 2026]:
-        skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
+        skf = StratifiedKFold(n_splits=10, shuffle=True, random_state=seed)
 
         for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
             svr = Pipeline([("p", pre), ("m", SVR(C=0.7, epsilon=0.1))])
             svr.fit(X.iloc[tr], y.iloc[tr])
-            preds_svr += svr.predict(X_test) / 15
+            oof_svr[va] += svr.predict(X.iloc[va]) / 3
+            preds_svr += svr.predict(X_test) / 30
 
             lgbm = lgb.LGBMRegressor(
-                n_estimators=1500,
-                learning_rate=0.03,
-                num_leaves=31,
-                subsample=0.8,
-                colsample_bytree=0.8,
-                reg_alpha=1.0,
-                reg_lambda=5.0,
+                n_estimators=2000,
+                learning_rate=0.02,
+                num_leaves=18,
+                min_child_samples=35,
+                subsample=0.75,
+                subsample_freq=1,
+                colsample_bytree=0.55,
+                reg_alpha=1.5,
+                reg_lambda=6.0,
                 random_state=seed + fold,
                 verbosity=-1
             )
@@ -80,16 +87,19 @@ for seed in [42, 100, 2026]:
                 callbacks=[lgb.early_stopping(100,
                 verbose=False)]
             )
-            preds_lgb += lgbm.predict(X_test_tree) / 15
+
+            oof_lgb[va] += lgbm.predict(X_tree.iloc[va]) / 3
+            preds_lgb += lgbm.predict(X_test_tree) / 30
             
             xgbm = xgb.XGBRegressor(
                 n_estimators=2000,
                 learning_rate=0.02,
-                max_depth=5,
-                subsample=0.8,
-                colsample_bytree=0.8,
-                reg_alpha=1.0,
-                reg_lambda=5.0,
+                max_depth=4,
+                min_child_weight=15,
+                subsample=0.75,
+                colsample_bytree=0.55,
+                reg_alpha=1.5,
+                reg_lambda=6.0,
                 enable_categorical=True,
                 tree_method="hist",
                 early_stopping_rounds=100,
@@ -103,7 +113,12 @@ for seed in [42, 100, 2026]:
                 verbose=False
             )
             
-            preds_xgb += xgbm.predict(X_test_tree) / 15
+            oof_xgb[va] += xgbm.predict(X_tree.iloc[va]) / 3
+            preds_xgb += xgbm.predict(X_test_tree) / 30
+
+oof_blend = 0.35 * oof_lgb + 0.40 * oof_xgb +0.25 * oof_svr
+for name, p in [("SVR", oof_svr), ("LGB", oof_lgb), ("XGB", oof_xgb), ("BLEND", oof_blend)]:
+    print(name, round(np.sqrt(np.mean((y - np.clip(p, np.log1p(0.1), np.log1p(140.7))) ** 2)), 5))
 
 preds_log = 0.35 * preds_lgb + 0.40 * preds_xgb + 0.25 * preds_svr
 preds = np.expm1(preds_log)
