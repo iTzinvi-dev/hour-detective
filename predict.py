@@ -152,11 +152,9 @@ OOF = np.column_stack([oof_lgb, oof_xgb, oof_cb, oof_svr])
 TEST = np.column_stack([preds_lgb, preds_xgb, preds_cb, preds_svr])
 lo, hi = np.log1p(0.1), np.log1p(140.7)
 def loss(w):
-    return np.sqrt(np.mean((y - np.clip(OOF @ w, lo, hi)) **2))
-    w = minimize(loss, [0.25]*4,
-    bounds=[(0, 1)]*4, 
-    constraints={"type": "eq",
-    "fun": lambda w: np.sum(w) - 1})
+    return np.sqrt(np.mean((y - np.clip(OOF @ w, lo, hi)) ** 2))
+w = minimize(loss, [0.25]*4, bounds=[(0, 1)]*4, constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1}).x
+preds_log = TEST @ w
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
 
