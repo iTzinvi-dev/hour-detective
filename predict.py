@@ -7,15 +7,16 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from sklearn.model_selection import StratifiedKFold
+from catboost import CatBoostRegressor
 
 train = pd.read_csv("train.csv")
 test = pd.read_csv("test.csv")
 
 drop_cols = ["project_id", "hours_spent",
-"log_hours", "hours_bucket"]
+"log_hours", "hours_bucket", "load_time_ms"]
 X = train.drop(columns=drop_cols)
 y = np.log1p(train["hours_spent"])
-X_test = test.drop(columns=["project_id"])
+X_test = test.drop(columns=["project_id", "load_time_ms"])
 
 for df in [X, X_test]:
     df["commits_per_active_day"] = df["num_commits"] / (df["active_commit_days"] + 1)
@@ -32,6 +33,12 @@ X[cat_cols] = X[cat_cols].fillna("missing").astype(str)
 X_test[cat_cols] = X_test[cat_cols].fillna("missing").astype(str)
 X_tree = X.copy()
 X_test_tree = X_test.copy()
+X_cb = X.copy()
+X_test_cb = X_test.copy()
+for c in cat_cols:
+    X_cb[c] = X_cb[c].astype(object)
+    X_test_cb[c] = X_test_cb[c].astype(object)
+
 for c in cat_cols:
     cats = pd.CategoricalDtype(categories=pd.concat([X[c], X_test[c]]).unique())
     X_tree[c] = X_tree[c].astype(cats)
@@ -54,19 +61,20 @@ pre = ColumnTransformer([
 preds_svr = np.zeros(len(X_test))
 preds_lgb = np.zeros(len(X_test))
 preds_xgb = np.zeros(len(X_test))
+preds_cb = np.zeros(len(X_test))
 
 oof_svr = np.zeros(len(X))
 oof_lgb = np.zeros(len(X))
 oof_xgb = np.zeros(len(X))
 
 for seed in [42, 100, 2026]:
-        skf = StratifiedKFold(n_splits=10, shuffle=True, random_state=seed)
+        skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
 
         for fold, (tr, va) in enumerate(skf.split(X,train["hours_bucket"])):
             svr = Pipeline([("p", pre), ("m", SVR(C=0.7, epsilon=0.1))])
             svr.fit(X.iloc[tr], y.iloc[tr])
             oof_svr[va] += svr.predict(X.iloc[va]) / 3
-            preds_svr += svr.predict(X_test) / 30
+            preds_svr += svr.predict(X_test) / 15
 
             lgbm = lgb.LGBMRegressor(
                 n_estimators=2000,
@@ -89,7 +97,7 @@ for seed in [42, 100, 2026]:
             )
 
             oof_lgb[va] += lgbm.predict(X_tree.iloc[va]) / 3
-            preds_lgb += lgbm.predict(X_test_tree) / 30
+            preds_lgb += lgbm.predict(X_test_tree) / 15
             
             xgbm = xgb.XGBRegressor(
                 n_estimators=2000,
@@ -114,13 +122,31 @@ for seed in [42, 100, 2026]:
             )
             
             oof_xgb[va] += xgbm.predict(X_tree.iloc[va]) / 3
-            preds_xgb += xgbm.predict(X_test_tree) / 30
+            preds_xgb += xgbm.predict(X_test_tree) / 15
+
+            cb = CatBoostRegressor(
+                iterations=2000,
+                learning_rate=0.03,
+                depth=6,
+                l2_leaf_reg=5.0,
+                random_seed=seed + fold,
+                verbose=0
+            )
+            
+            cb.fit(
+                X_cb.iloc[tr], y.iloc[tr],
+                cat_features=cat_cols,
+                eval_set=(X.cb.iloc[va], y.iloc[va]),
+                early_stopping_rounds=100,
+                verbose=False
+            )
+            preds_cb += cb.predict(X_test_cb) / 15
 
 oof_blend = 0.35 * oof_lgb + 0.40 * oof_xgb +0.25 * oof_svr
 for name, p in [("SVR", oof_svr), ("LGB", oof_lgb), ("XGB", oof_xgb), ("BLEND", oof_blend)]:
     print(name, round(np.sqrt(np.mean((y - np.clip(p, np.log1p(0.1), np.log1p(140.7))) ** 2)), 5))
 
-preds_log = 0.35 * preds_lgb + 0.40 * preds_xgb + 0.25 * preds_svr
+preds_log = 0.30 * preds_cb + 0.25 * preds_lgb + 0.25 * preds_xgb + 0.20 * preds_svr
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
 
