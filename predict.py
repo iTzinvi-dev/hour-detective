@@ -28,7 +28,7 @@ for df in [X, X_test]:
     df["effort_score"] = (1 - df["pct_code_in_first_commit"].fillna(0)) * (1 - df["pct_generic_commit_msgs"].fillna(0))
     df["readme_density"] = df["readme_word_count"] / (df["readme_num_headings"] + 1)
     df["real_commits"] = df["num_commits"] * (1 - df["pct_generic_commit_msgs"].fillna(0))
-    a = df["num_commits_author"].clip(lower=1)
+    a = df["num_commit_authors"].clip(lower=1)
     df["active_days_per_author"] = df["active_commit_days"] / a
     df["commits_per_author"] = df["num_commits"] / a
     df["loc_per_author"] = df["lines_of_code"] / a
