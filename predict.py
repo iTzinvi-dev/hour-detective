@@ -136,7 +136,7 @@ for seed in [42, 100, 2026]:
             cb.fit(
                 X_cb.iloc[tr], y.iloc[tr],
                 cat_features=cat_cols,
-                eval_set=(X.cb.iloc[va], y.iloc[va]),
+                eval_set=(X_cb.iloc[va], y.iloc[va]),
                 early_stopping_rounds=100,
                 verbose=False
             )
