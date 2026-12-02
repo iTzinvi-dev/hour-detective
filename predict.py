@@ -9,6 +9,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.model_selection import StratifiedKFold
 from catboost import CatBoostRegressor
 from scipy.optimize import minimize
+from sklearn.linear_model import RidgeCV
 
 train = pd.read_csv("train.csv")
 test = pd.read_csv("test.csv")
@@ -61,18 +62,20 @@ for c in num_cols:
 
 pre = ColumnTransformer([
       ("n", StandardScaler(), num_cols),
-       ("c", OneHotEncoder(handle_unknown="ignore"), cat_cols)
+       ("c", OneHotEncoder(handle_unknown="ignore", min_frequency=10), cat_cols)
          ])
 
 preds_svr = np.zeros(len(X_test))
 preds_lgb = np.zeros(len(X_test))
 preds_xgb = np.zeros(len(X_test))
 preds_cb = np.zeros(len(X_test))
+preds_ridge = np.zeros(len(X_test))
 
 oof_svr = np.zeros(len(X))
 oof_lgb = np.zeros(len(X))
 oof_xgb = np.zeros(len(X))
 oof_cb = np.zeros(len(X))
+oof_ridge = np.zeros(len(X))
 
 for seed in [42, 100, 2026]:
         skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
@@ -148,12 +151,17 @@ for seed in [42, 100, 2026]:
             oof_cb[va] += cb.predict(X_cb.iloc[va]) / 3
             preds_cb += cb.predict(X_test_cb) / 15
 
-OOF = np.column_stack([oof_lgb, oof_xgb, oof_cb, oof_svr])
-TEST = np.column_stack([preds_lgb, preds_xgb, preds_cb, preds_svr])
+            ridge = Pipeline([("p", pre), ("m", RidgeCV(alphas=np.logspace(0, 3, 10)))])
+            ridge.fit(X.iloc[tr], y.iloc[tr])
+            oof_ridge[va] += ridge.predict(X.iloc[va]) / 3
+            preds_ridge += ridge.predict(X_test) / 15
+
+OOF = np.column_stack([oof_lgb, oof_xgb, oof_cb, oof_svr, oof_ridge])
+TEST = np.column_stack([preds_lgb, preds_xgb, preds_cb, preds_svr, preds_ridge])
 lo, hi = np.log1p(0.1), np.log1p(140.7)
 def loss(w):
     return np.sqrt(np.mean((y - np.clip(OOF @ w, lo, hi)) ** 2))
-w = minimize(loss, [0.25]*4, bounds=[(0, 1)]*4, constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1}).x
+w = minimize(loss, [0.2]*5, bounds=[(0, 1)]*5, constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1}).x
 preds_log = TEST @ w
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
