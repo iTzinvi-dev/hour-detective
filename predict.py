@@ -163,7 +163,7 @@ for seed in [42, 100, 2026]:
                 learning_rate=0.03,
                 max_iter=450,
                 max_leaf_nodes=8,
-                min_sample_leaf=60,
+                min_samples_leaf=60,
                 l2_regularization=5.0,
                 categorical_features="from_dtype",
                 random_state=seed + fold,
@@ -178,7 +178,7 @@ TEST = np.column_stack([preds_lgb, preds_xgb, preds_cb, preds_svr, preds_ridge, 
 lo, hi = np.log1p(0.1), np.log1p(140.7)
 def loss(w):
     return np.sqrt(np.mean((y - np.clip(OOF @ w, lo, hi)) ** 2))
-w = minimize(loss, [0.2]*6, bounds=[(0, 1)]*6, constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1}).x
+w = minimize(loss, [1/6]*6, bounds=[(0, 1)]*6, constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1}).x
 preds_log = TEST @ w
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
