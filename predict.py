@@ -35,6 +35,9 @@ for df in [X, X_test]:
     df["commits_per_author"] = df["num_commits"] / a
     df["loc_per_author"] = df["lines_of_code"] / a
     df["non_max_per_author"] = (df["lines_added_total"] - df["max_lines_in_one_commit"]).clip(lower=0) / a
+    df["has_rewrites"] = (df["lines_deleted_total"] > 0).astype(int)
+    df["is_single_day"] = (df["project_span_days"] == 0).astype(int)
+    df["small_effort_index"] = np.log1p(df["active_days_per_author"]) + np.log1p(df["non_max_per_author"]) + np.log1p(df["loc_per_author"]) + np.log1p(df["lines_deleted_total"] / a)
 
 cat_cols = list(X.select_dtypes(include=["object", "string"]).columns)
 X[cat_cols] = X[cat_cols].fillna("missing").astype(str)
