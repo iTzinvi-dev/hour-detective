@@ -10,6 +10,7 @@ from sklearn.model_selection import StratifiedKFold
 from catboost import CatBoostRegressor
 from scipy.optimize import minimize
 from sklearn.linear_model import RidgeCV
+from sklearn.ensemble import HistGradientBoostingRegressor
 
 train = pd.read_csv("train.csv")
 test = pd.read_csv("test.csv")
@@ -70,12 +71,14 @@ preds_lgb = np.zeros(len(X_test))
 preds_xgb = np.zeros(len(X_test))
 preds_cb = np.zeros(len(X_test))
 preds_ridge = np.zeros(len(X_test))
+preds_hgb = np.zeros(len(X_test))
 
 oof_svr = np.zeros(len(X))
 oof_lgb = np.zeros(len(X))
 oof_xgb = np.zeros(len(X))
 oof_cb = np.zeros(len(X))
 oof_ridge = np.zeros(len(X))
+oof_hgb = np.zeros(len(X))
 
 for seed in [42, 100, 2026]:
         skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
@@ -156,12 +159,26 @@ for seed in [42, 100, 2026]:
             oof_ridge[va] += ridge.predict(X.iloc[va]) / 3
             preds_ridge += ridge.predict(X_test) / 15
 
-OOF = np.column_stack([oof_lgb, oof_xgb, oof_cb, oof_svr, oof_ridge])
-TEST = np.column_stack([preds_lgb, preds_xgb, preds_cb, preds_svr, preds_ridge])
+            hgb = HistGradientBoostingRegressor(
+                learning_rate=0.03,
+                max_iter=450,
+                max_leaf_nodes=8,
+                min_sample_leaf=60,
+                l2_regularization=5.0,
+                categorical_features="from_dtype",
+                random_state=seed + fold,
+            )
+
+            hgb.fit(X_tree.iloc[tr], y.iloc[tr])
+            oof_hgb[va] += hgb.predict(X_tree.iloc[va]) / 3
+            preds_hgb += hgb.predict(X_test_tree) / 15
+
+OOF = np.column_stack([oof_lgb, oof_xgb, oof_cb, oof_svr, oof_ridge, oof_hgb])
+TEST = np.column_stack([preds_lgb, preds_xgb, preds_cb, preds_svr, preds_ridge, preds_hgb])
 lo, hi = np.log1p(0.1), np.log1p(140.7)
 def loss(w):
     return np.sqrt(np.mean((y - np.clip(OOF @ w, lo, hi)) ** 2))
-w = minimize(loss, [0.2]*5, bounds=[(0, 1)]*5, constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1}).x
+w = minimize(loss, [0.2]*6, bounds=[(0, 1)]*6, constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1}).x
 preds_log = TEST @ w
 preds = np.expm1(preds_log)
 preds = np.clip(preds, 0.1, 140.7)
